@@ -33,6 +33,10 @@ public enum DetachedProcess {
         defer { posix_spawnattr_destroy(&attributes) }
         // New session: detached from our process group and controlling terminal.
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        // Make the child its own "responsible process". Without this macOS bills an emulator's
+        // CPU and energy (and attributes its privacy prompts) to Andyman, so a running emulator
+        // shows Andyman as "Using Significant Energy" in Control Center and Activity Monitor.
+        disclaimResponsibility(&attributes)
 
         let argv = [executable.path] + arguments
         let envp = environment.map { "\($0.key)=\($0.value)" }
@@ -63,6 +67,21 @@ public enum DetachedProcess {
     /// Whether a process with this PID exists (even if it belongs to another user).
     public static func isRunning(_ pid: pid_t) -> Bool {
         kill(pid, 0) == 0 || errno == EPERM
+    }
+
+    private typealias SetDisclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+
+    /// `responsibility_spawnattrs_setdisclaim` lives in libsystem but isn't in the public headers
+    /// (Terminal, iTerm, VS Code and Chromium use it for the same purpose). Looked up at runtime
+    /// so a future macOS without it just falls back to the old attribution.
+    private static let setDisclaim: SetDisclaim? = {
+        let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)  // RTLD_DEFAULT
+        guard let symbol = dlsym(rtldDefault, "responsibility_spawnattrs_setdisclaim") else { return nil }
+        return unsafeBitCast(symbol, to: SetDisclaim.self)
+    }()
+
+    private static func disclaimResponsibility(_ attributes: inout posix_spawnattr_t?) {
+        _ = setDisclaim?(&attributes, 1)
     }
 
     private static func withCStrings<R>(_ strings: [String], _ body: (UnsafePointer<UnsafeMutablePointer<CChar>?>) -> R) -> R {

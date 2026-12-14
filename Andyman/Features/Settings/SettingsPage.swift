@@ -228,8 +228,9 @@ struct SettingsPage: View {
             } label: {
                 PanelRow {
                     Text("Quit Andyman")
+                        .foregroundStyle(.red)
                     Spacer()
-                    Text("⌘Q").foregroundStyle(.tertiary)
+                    Text("⌘Q").foregroundStyle(.red.opacity(0.6))
                 }
             }
             .buttonStyle(.row)
